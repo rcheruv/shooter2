@@ -367,7 +367,8 @@
 
     <div id="menu-screen" class="screen">
         <div class="header">
-            <h1 class="logo" style="margin:0">M.E.T.A</h1>
+            <h1 class="logo" style="margin:0">M.E.T.A <span
+                    style="font-size:20px; vertical-align:middle; opacity:0.5">v2.0</span></h1>
             <div style="display:flex; gap:25px; align-items:center;">
                 <div style="text-align:right">
                     <div id="name-tag" style="font-weight:900; color:var(--neon-blue); font-size:24px">PLAYER</div>
@@ -520,9 +521,10 @@
                 { id: 'void', nx: 'Void Singularity', px: 5000, key: '4', cd: 15000 },
                 { id: 'orb', nx: 'Orbital Strike', px: 8000, key: '5', cd: 20000 },
                 { id: 'dash', nx: 'Phase Dash', px: 1000, key: '1', cd: 2000 },
-                { id: 'time', nx: 'Time Warp', px: 4000, key: '2', cd: 20000 }
+                { id: 'time', nx: 'Time Warp', px: 4000, key: '2', cd: 20000 },
+                { id: 'mush', nx: 'Fungal Doom', px: 3000, key: '5', cd: 12000 }
             ],
-            weapons: [{ id: 'plsm', nx: 'Plasma Rifle' }, { id: 'blst', nx: 'Ion Blaster' }]
+            weapons: [{ id: 'plsm', nx: 'Plasma Rifle', dmg: 25 }, { id: 'blst', nx: 'Ion Blaster', dmg: 35 }, { id: 'gold', nx: 'Golden AK', dmg: 50 }, { id: 'ray', nx: 'Doomsday Ray', dmg: 100 }]
         };
 
         const auth = {
@@ -547,6 +549,7 @@
                     // AUTO-MIGRATE ABILITIES FOR UPDATE
                     ['wind', 'gal', 'inv', 'void', 'orb'].forEach(a => { if (!db.abils.includes(a)) db.abils.push(a); });
                     if (!db.curAbils) db.curAbils = ['wind', 'inv', 'gal']; // Schema update
+                    if (db.curAbils.length > 5) db.curAbils = db.curAbils.slice(0, 5); // Enforce Limit
                     auth.save();
 
                     localStorage.setItem('last_session', JSON.stringify({ u, p })); ui.openMenu();
@@ -561,8 +564,12 @@
             openMenu: () => {
                 document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
                 document.getElementById('menu-screen').classList.add('active');
-                // UNLOCKED FOR TESTING: Everyone gets Admin access
-                document.getElementById('admin-btn').style.display = 'inline-flex';
+                // SECURED: Only Amir gets Admin
+                if (db.user === 'amir@victories.games') {
+                    document.getElementById('admin-btn').style.display = 'inline-flex';
+                } else {
+                    document.getElementById('admin-btn').style.display = 'none';
+                }
                 ui.updateStats();
             },
             updateStats: () => { document.getElementById('name-tag').innerText = db.user; document.getElementById('rank-tag').innerText = 'RANK: ' + db.rank; document.getElementById('coin-val').innerText = db.coins; },
@@ -576,24 +583,75 @@
                 [...SHOPS.skins.map(s => ({ ...s, cat: 'skins' })), ...SHOPS.abilities.map(a => ({ ...a, cat: 'abilities' }))].forEach(i => {
                     const owns = i.cat === 'skins' ? db.skins.includes(i.id) : db.abils.includes(i.id);
                     const div = document.createElement('div'); div.className = 'btn'; div.style = 'flex-direction:column; padding:30px; height:auto';
-                    const btnTxt = owns ? (i.cat === 'skins' ? 'EQUIP' : 'ACTIVE') : 'BUY';
-                    const btnStyle = owns && i.cat !== 'skins' ? 'background:#10b981; pointer-events:none' : 'width:100%';
+
+                    let btnTxt = 'BUY';
+                    let btnStyle = 'width:100%';
+                    let isEquipped = false;
+
+                    if (owns) {
+                        if (i.cat === 'skins') {
+                            isEquipped = db.curSkin === i.id;
+                            btnTxt = isEquipped ? 'EQUIPPED' : 'EQUIP';
+                            btnStyle = isEquipped ? 'background:#10b981; pointer-events:none' : 'width:100%';
+                        } else {
+                            isEquipped = db.curAbils.includes(i.id);
+                            btnTxt = isEquipped ? 'ACTIVE' : 'EQUIP';
+                            btnStyle = isEquipped ? 'background:#10b981; width:100%' : 'width:100%'; // Allow clicking to toggle
+                        }
+                    }
+
                     div.innerHTML = `<h3 style="margin:0">${i.nx}</h3><p style="color:#fbbf24; font-weight:900; margin:10px 0">${owns ? 'OWNED' : '🪙 ' + i.px}</p><button class="btn btn-primary" style="${btnStyle}" onclick="ui.buy('${i.cat}','${i.id}',${i.px})">${btnTxt}</button>`;
                     c.appendChild(div);
                 });
             },
             buy: (c, id, px) => {
                 let l = c === 'skins' ? db.skins : db.abils;
-                if (l.includes(id)) { if (c === 'skins') db.curSkin = id; }
-                else if (db.coins >= px) { db.coins -= px; l.push(id); }
+                if (l.includes(id)) {
+                    if (c === 'skins') {
+                        db.curSkin = id;
+                    } else {
+                        // Toggle ability
+                        if (db.curAbils.includes(id)) {
+                            db.curAbils = db.curAbils.filter(x => x !== id);
+                        } else {
+                            if (db.curAbils.length < 5) db.curAbils.push(id);
+                            else ui.showLoot("⚠️ SLOTS FULL - UNEQUIP FIRST");
+                        }
+                    }
+                }
+                else if (db.coins >= px) {
+                    db.coins -= px;
+                    l.push(id);
+                    // Auto-equip if space
+                    if (c === 'abilities' && db.curAbils.length < 5) {
+                        db.curAbils.push(id);
+                        ui.showLoot("BOUGHT & EQUIPPED");
+                    } else {
+                        ui.showLoot("PURCHASE SUCCESSFUL");
+                    }
+                }
                 auth.save(); ui.renderShop();
             },
             renderInv: () => {
                 const c = document.getElementById('inv-con'); c.innerHTML = '';
-                [...db.skins.map(s => ({ id: s, t: 'Skin' })), ...db.abils.map(a => ({ id: a, t: 'Abil' }))].forEach(i => {
-                    const div = document.createElement('div'); div.className = 'btn'; div.style = 'flex-direction:column; padding:15px;';
+                [...db.skins.map(s => ({ id: s, t: 'Skin', cat: 'skins' })), ...db.abils.map(a => ({ id: a, t: 'Abil', cat: 'abilities' }))].forEach(i => {
+                    const div = document.createElement('div'); div.className = 'btn';
+
+                    let isActive = false;
+                    if (i.cat === 'skins') isActive = db.curSkin === i.id;
+                    else isActive = db.curAbils.includes(i.id);
+
+                    div.style = `flex-direction:column; padding:15px; cursor:pointer; border-color: ${isActive ? '#10b981' : 'var(--glass-border)'}; background: ${isActive ? 'rgba(16, 185, 129, 0.1)' : 'var(--glass)'}`;
                     const name = SHOPS.skins.find(s => s.id === i.id)?.nx || SHOPS.abilities.find(a => a.id === i.id)?.nx || i.id;
-                    div.innerHTML = `<strong>${name}</strong><br><span style="font-size:9px; opacity:0.5">${i.t}</span>`;
+
+                    div.innerHTML = `<strong>${name}</strong><br><span style="font-size:9px; opacity:0.5">${i.t}</span><br><span style="font-size:10px; color:${isActive ? '#10b981' : '#fbbf24'}">${isActive ? 'EQUIPPED' : 'CLICK TO EQUIP'}</span>`;
+
+                    // Add click handler to toggle equip
+                    div.onclick = () => {
+                        ui.buy(i.cat, i.id, 0); // Re-use buy logic which handles toggling for owned items
+                        ui.renderInv(); // Re-render to show update
+                    };
+
                     c.appendChild(div);
                 });
             },
@@ -635,8 +693,8 @@
                     document.getElementById('modal-screen').classList.remove('active');
                 }
             },
-            showLoot: (name) => {
-                const m = document.getElementById('loot-msg'); m.innerText = "ACQUIRED: " + name; m.classList.add('visible');
+            showLoot: (msg) => {
+                const m = document.getElementById('loot-msg'); m.innerText = msg; m.classList.add('visible');
                 setTimeout(() => m.classList.remove('visible'), 3000);
             },
             createCode: () => {
@@ -716,6 +774,7 @@
 
                 gun.add(stock, body, barrel, scope, mag);
                 gun.position.set(0.25, -0.15, 0.3); // Relative to arm
+                game.gunModel = gun.clone(); // Save for crates (Use game. explicitly)
 
                 // FPS Gun Container
                 fpsGun = new THREE.Group(); fpsGun.add(gun.clone());
@@ -724,7 +783,9 @@
 
                 // TPS Gun Container
                 tpsGun = gun.clone();
-                tpsGun.position.set(0.1, -0.4, 0.2); tpsGun.rotation.x = -Math.PI / 2;
+                tpsGun.position.set(-0.2, -0.1, 0); // Closer to body, slightly higher
+                tpsGun.rotation.x = -Math.PI / 2;
+                tpsGun.rotation.z = -0.4; // More angled against body
                 parts.rArm.add(tpsGun);
 
                 scene.add(player);
@@ -812,9 +873,20 @@
             spawnCrate: () => {
                 const g = new THREE.Group();
                 const box = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 1), new THREE.MeshStandardMaterial({ color: 0x444444 }));
-                // Floating gun inside
-                const gun = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
-                gun.position.y = 1; gun.userData.spin = true;
+
+                // COOL GUN MODEL
+                let gun;
+                // Use 'game.gunModel' because 'this' is not bound in arrow function
+                if (game.gunModel) {
+                    gun = game.gunModel.clone();
+                    gun.scale.set(2, 2, 2); // Bigger to see
+                    // Random colors for cool factor
+                    gun.children.forEach(c => { if (c.material) c.material = c.material.clone(); if (c.material) c.material.color.setHex(Math.random() * 0xffffff); });
+                } else {
+                    gun = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.2, 0.2), new THREE.MeshBasicMaterial({ color: 0x00ff00 }));
+                }
+
+                gun.position.y = 1.5; gun.userData.spin = true;
                 g.add(box, gun); g.position.set(Math.random() * 300 - 150, 0.5, Math.random() * 300 - 150);
                 scene.add(g); crates.push(g);
             },
@@ -848,8 +920,12 @@
                     if (e.code === 'Digit4') game.activate(db.curAbils[3]); // Safety fallbacks
                     if (e.code === 'Digit5') game.activate(db.curAbils[4]);
                     if (e.code === 'KeyE') game.pickup();
+                    if (e.code === 'ShiftLeft') game.run = true;
                 });
-                document.addEventListener('keyup', e => { if (e.code === 'KeyW') mvF = 0; if (e.code === 'KeyS') mvB = 0; if (e.code === 'KeyA') mvL = 0; if (e.code === 'KeyD') mvR = 0; });
+                document.addEventListener('keyup', e => {
+                    if (e.code === 'KeyW') mvF = 0; if (e.code === 'KeyS') mvB = 0; if (e.code === 'KeyA') mvL = 0; if (e.code === 'KeyD') mvR = 0;
+                    if (e.code === 'ShiftLeft') game.run = false;
+                });
                 document.addEventListener('mousedown', () => game.shooting = true);
                 document.addEventListener('mouseup', () => game.shooting = false);
             },
@@ -867,7 +943,11 @@
                 }
 
                 const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-                b.userData = { vel: dir.multiplyScalar(2), life: 2 }; // Fast speed
+                // DMG Logic
+                let d = 25;
+                if (db.weapons && db.weapons.length > 0) d = db.weapons[0].dmg || 25;
+
+                b.userData = { vel: dir.multiplyScalar(2), life: 2, dmg: d }; // Fast speed
                 scene.add(b); bullets.push(b);
 
                 // Recoil
@@ -959,16 +1039,76 @@
                     });
                     setTimeout(() => document.getElementById('hud-5').classList.remove('active'), 1000);
                 }
+                if (id === 'mush') { // Mushroom Cloud
+                    game.log("SPORE DETONATION");
+                    const pos = player.position.clone().add(new THREE.Vector3(0, 0, -10).applyQuaternion(player.quaternion)); // Spawn in front
+
+                    // Cap
+                    const cap = new THREE.Mesh(new THREE.SphereGeometry(6, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8800ff, roughness: 0.8 }));
+                    cap.position.set(pos.x, 0.5, pos.z);
+                    cap.scale.set(0.1, 0.1, 0.1);
+
+                    // Stem
+                    const stem = new THREE.Mesh(new THREE.CylinderGeometry(2, 3, 8), new THREE.MeshStandardMaterial({ color: 0xeeeeee }));
+                    stem.position.set(pos.x, 0, pos.z);
+                    stem.scale.set(0.1, 0.1, 0.1);
+
+                    const group = new THREE.Group(); group.add(cap, stem);
+                    scene.add(group);
+
+                    // Animate Growth
+                    let growth = 0;
+                    const grower = setInterval(() => {
+                        growth += 0.1;
+                        group.scale.set(growth, growth, growth);
+                        cap.position.y = growth * 6; // Move cap up
+                        stem.position.y = growth * 4;
+
+                        if (growth >= 3) {
+                            clearInterval(grower);
+                            // Explosion Effect
+                            const cloud = new THREE.Mesh(new THREE.SphereGeometry(15, 32, 32), new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0.6 }));
+                            cloud.position.copy(cap.position);
+                            scene.add(cloud);
+                            setTimeout(() => scene.remove(cloud), 500);
+
+                            // Damage
+                            enemies.forEach(e => {
+                                if (e.position.distanceTo(pos) < 25) {
+                                    e.userData.hp -= 1000; // Massive damage
+                                    if (e.userData.hp <= 0) { scene.remove(e); enemies = enemies.filter(x => x !== e); db.coins += 5; game.spawnAI(); game.log("Infected"); }
+                                }
+                            });
+
+                            setTimeout(() => { scene.remove(group); }, 2000);
+                        }
+                    }, 50);
+
+                    // Hud visual
+                    const hudIdx = db.curAbils.indexOf(id);
+                    if (hudIdx !== -1) {
+                        // Cooldown handled by caller usually, but specific visual reset:
+                        setTimeout(() => {
+                            const el = document.getElementById('hud-' + (hudIdx + 1));
+                            if (el) el.classList.remove('active');
+                        }, 12000); // 12s CD
+                    }
+                }
+
             },
             pickup: () => {
                 crates.forEach(c => {
-                    if (c.position.distanceTo(player.position) < 5) {
+                    if (c.position.distanceTo(player.position) < 12) { // Increased Range
                         scene.remove(c); crates = crates.filter(x => x !== c);
                         if (!db.weapons) db.weapons = [];
-                        if (db.weapons.length < 2) {
-                            const w = SHOPS.weapons[Math.floor(Math.random() * SHOPS.weapons.length)];
-                            db.weapons.push(w); auth.save(); ui.showLoot(w.nx);
-                        } else { ui.showLoot("ARMORY FULL"); }
+
+                        // Always allow pickup effectively (replace logic can be added later)
+                        const w = SHOPS.weapons[Math.floor(Math.random() * SHOPS.weapons.length)];
+                        // Put new weapon at FRONT so it's active
+                        db.weapons.unshift(w);
+                        if (db.weapons.length > 3) db.weapons.pop(); // Keep 3 max
+
+                        auth.save(); ui.showLoot("ACQUIRED: " + w.nx);
                     }
                 });
             },
@@ -999,11 +1139,12 @@
                     // Update HUD Slots dynamically
                     for (let i = 0; i < 5; i++) {
                         const el = document.getElementById('hud-' + (i + 1));
-                        if (db.curAbils[i]) {
-                            const aId = db.curAbils[i];
+                        const aId = db.curAbils[i]; // Direct slot mapping
+
+                        if (aId) {
                             const inf = SHOPS.abilities.find(x => x.id === aId);
                             el.style.display = 'flex';
-                            el.innerHTML = `<div class="ab-key">${i + 1}</div>${aId === 'wind' ? '🌪️' : aId === 'inv' ? '👻' : aId === 'gal' ? '🌌' : aId === 'void' ? '⚫' : '🛰️'}<div class="cd-overlay"></div>`;
+                            el.innerHTML = `<div class="ab-key">${i + 1}</div>${aId === 'wind' ? '🌪️' : aId === 'inv' ? '👻' : aId === 'gal' ? '🌌' : aId === 'void' ? '⚫' : aId === 'mush' ? '🍄' : aId === 'dash' ? '⚡' : aId === 'time' ? '⏳' : aId === 'orb' ? '🛰️' : '❓'}<div class="cd-overlay"></div>`;
 
                             const cdEnd = game.cooldowns[aId] || 0;
                             const rem = Math.max(0, cdEnd - Date.now());
@@ -1030,7 +1171,7 @@
 
                     if (lk) {
                         vel.x -= vel.x * 10 * 0.016; vel.z -= vel.z * 10 * 0.016; vel.y -= 32 * 0.016;
-                        const s = 110; if (mvF) vel.z -= s * 0.016; if (mvB) vel.z += s * 0.016; if (mvL) vel.x -= s * 0.016; if (mvR) vel.x += s * 0.016;
+                        const s = game.run ? 200 : 110; if (mvF) vel.z -= s * 0.016; if (mvB) vel.z += s * 0.016; if (mvL) vel.x -= s * 0.016; if (mvR) vel.x += s * 0.016;
                         const mv = new THREE.Vector3(vel.x * 0.016, 0, vel.z * 0.016).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
                         player.position.add(mv); player.position.y += vel.y * 0.016;
                         if (player.position.y < 0) { player.position.y = 0; vel.y = 0; canJ = 1; }
@@ -1086,7 +1227,7 @@
                                 enemies.forEach(e => {
                                     if (new THREE.Box3().setFromObject(e).intersectsBox(hitbox)) {
                                         scene.remove(b); bullets = bullets.filter(x => x !== b);
-                                        let dmg = b.userData.type === 'galaxy' ? 200 : 25;
+                                        let dmg = b.userData.type === 'galaxy' ? 200 : (b.userData.dmg || 25);
                                         e.userData.hp -= dmg;
                                         if (e.userData.hp <= 0) { scene.remove(e); enemies = enemies.filter(x => x !== e); db.coins += 10; auth.save(); game.spawnAI(); game.log("Neutralized +10"); }
                                     }
